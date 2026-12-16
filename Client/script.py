@@ -27,28 +27,18 @@ class Progress:
         self.time = tm
         self.lines = lines
 
-token = None
-reports = {}
-progresses = {}
-
 url = 'http://127.0.0.1:5000/'
 
-for u in psutil.users():
-    host = u.name
-
-def collect():
-    """Collects all informations"""
-    global reports
-    #collecting all utils
+def collect_host(host):
     cpu = psutil.cpu_percent(interval=1)
     ram = psutil.virtual_memory().percent
     disk = psutil.disk_usage('/').percent
     boot = psutil.boot_time()
     timern = datetime.datetime.now()
     uptime = (timern - datetime.datetime.fromtimestamp(boot)).total_seconds()
-    reports[host] = Report(host, cpu, ram, disk, uptime)
-    print(json.dumps(reports[host].__dict__))
+    return Report(host, cpu, ram, disk, uptime)
 
+def collect_progress(host):
     found = 0
     for proc in psutil.process_iter(['pid', 'name']):
         if proc.info['name'] in apps:
@@ -60,6 +50,7 @@ def collect():
             print(apptime)
             process = p.name()
             print(process)
+
     lines = 0
     for f in os.listdir('.'):
         if f.endswith('.py'):
@@ -70,60 +61,58 @@ def collect():
     if found == 0:
         apptime = 'N/A'
         process = 'N/A'
-    progresses[host] = Progress(host, process, apptime, lines)
-    print(json.dumps(progresses[host].__dict__))
 
+    return Progress(host, process, apptime, lines)
 
-def token_get():
+def token_get(url, host):
     """Requests token"""
-    global token
     print("Awaiting for authorization...")
-    if ROLE == 'script':
-        token = requests.post(f'{url}auth?host={host}&role={ROLE}')
+    return requests.post(f'{url}auth?host={host}&role=script')
 
-def scrpt():
+def scrpt(url, token, host):
     """Sends collected information to server"""
-    while True:
-        if token.status_code != 200:
-            print(f"Auth failed. Code: {token.status_code}\n"
-                  f"Writing logs to file.\n"
-                  f"Retrying connection in 10 seconds.")
-            collect()
-            with open('latestlogs_stats.txt', 'w', encoding="utf-8") as f:
-                f.write(json.dumps(reports[host].__dict__))
-            with open('latestlogs_progs.txt', 'w', encoding="utf-8") as f:
-                f.write(json.dumps(progresses[host].__dict__))
-            time.sleep(10)
-            token_get()
-        elif token.status_code == 200:
-            print(f"Auth successful. Code: {token.status_code}")
-            while True:
-                if os.path.exists('latestlogs_stats.txt'):
-                    with open('latestlogs_stats.txt', 'r', encoding="utf-8") as f:
-                        data = json.load(f)
-                        reports[host] = Report(**data)
-                    os.remove('latestlogs_stats.txt')
-                    with open('latestlogs_progs.txt', 'r', encoding="utf-8") as f:
-                        data = json.load(f)
-                        progresses[host] = Progress(**data)
-                    os.remove('latestlogs_progs.txt')
-                else:
-                    collect()
-                requests.post(f'{url}client?token={token.text}&data=stats',
-                              json=reports[host].__dict__)
-                status = requests.post(f'{url}client?token={token.text}&data=prog',
-                                       json=progresses[host].__dict__)
-                if status.status_code != 200:
-                    print(f"Connection failed. Code: {status.status_code} \n"
-                        f"Reason: {status.reason}"
-                        f"Saving info to file...")
-                time.sleep(10)
+    report = collect_host(host)
+    progress = collect_progress(host)
+    if token.status_code != 200:
+        print(f"Auth failed. Code: {token.status_code}\n"
+                f"Writing logs to file.\n"
+                f"Retrying connection in 10 seconds.")
+        with open('latestlogs_stats.txt', 'w', encoding="utf-8") as f:
+            f.write(json.dumps(report.__dict__))
+        with open('latestlogs_progs.txt', 'w', encoding="utf-8") as f:
+            f.write(json.dumps(progress.__dict__))
+        time.sleep(10)
+        token_get(url, host)
+    elif token.status_code == 200:
+        print(f"Auth successful. Code: {token.status_code}")
+        if os.path.exists('latestlogs_stats.txt'):
+            with open('latestlogs_stats.txt', 'r', encoding="utf-8") as f:
+                data = json.load(f)
+                report = Report(**data)
+            os.remove('latestlogs_stats.txt')
+            with open('latestlogs_progs.txt', 'r', encoding="utf-8") as f:
+                data = json.load(f)
+                progress = Progress(**data)
+            os.remove('latestlogs_progs.txt')
+        requests.post(f'{url}client?token={token.text}&data=stats',
+                        json=report.__dict__)
+        status = requests.post(f'{url}client?token={token.text}&data=prog',
+                                json=progress.__dict__)
+        if status.status_code != 200:
+            print(f"Connection failed. Code: {status.status_code} \n"
+                f"Reason: {status.reason}"
+                f"Saving info to file...")
+        time.sleep(10)
 
-print("Welcome to StatServ script! Please ensure that script "
+if __name__ == '__main__':
+    for u in psutil.users():
+            host = u.name
+
+    print("Welcome to StatServ script! Please ensure that script "
       "is being run in directory, that contains .py files\n"
       "Now, please enter URL of the StatServ Server to continue. (format: http://(url):5000/)")
-
-url = input()
-ROLE = 'script'
-token_get()
-scrpt()
+    
+    url = input()
+    token = token_get(url, host)
+    while True:
+        scrpt(url, token, host)
