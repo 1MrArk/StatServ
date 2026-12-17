@@ -72,37 +72,43 @@ def save_logs(report, progress):
 
 def scrpt(url, token, host):
     """Sends collected information to server"""
-    report = collect_host(host)
-    progress = collect_progress(host)
     if token.status_code != 200:
-        save_logs(report, progress)
-        return token
-    elif token.status_code == 200:
-        print(f"Auth successful. Code: {token.status_code}")
-
-        if os.path.exists('latestlogs_stats.txt'):
-            with open('latestlogs_stats.txt', 'r', encoding="utf-8") as f:
-                data = json.load(f)
-                report = Report(**data)
-            with open('latestlogs_progs.txt', 'r', encoding="utf-8") as f:
-                data = json.load(f)
-                progress = Progress(**data)
-
-        requests.post(f'{url}client?token={token.text}&data=stats',
-                        json=report.__dict__)
-
-        status = requests.post(f'{url}client?token={token.text}&data=prog',
-                                json=progress.__dict__)
+        save_logs(collect_host(host), collect_progress(host))
+        return [token.status_code]
     
-        if status.status_code != 200:
-            save_logs(report, progress)
-        elif status.status_code == 200:
-            if os.path.exists('latestlogs_stats.txt'):
-                os.remove('latestlogs_stats.txt')
-            if os.path.exists('latestlogs_progs.txt'):
-                os.remove('latestlogs_progs.txt')
+    if os.path.exists('latestlogs_stats.txt'):
+        with open('latestlogs_stats.txt', 'r', encoding="utf-8") as f:
+            data = json.load(f)
+            report = Report(**data)
+    else:
+        report = collect_host(host)
+    if os.path.exists('latestlogs_progs.txt'):
+        with open('latestlogs_progs.txt', 'r', encoding="utf-8") as f:
+            data = json.load(f)
+            progress = Progress(**data)
+    else:
+        progress = collect_progress(host)
 
-        return status    
+    print(f"Auth successful. Code: {token.status_code}")
+
+    report_status = requests.post(f'{url}client?token={token.text}&data=stats',
+                    json=report.__dict__)
+
+    progress_status = requests.post(f'{url}client?token={token.text}&data=prog',
+                            json=progress.__dict__)
+    
+    if report_status.status_code != 200 or progress_status.status_code != 200:
+        if os.path.exists('latestlogs_stats.txt') or os.path.exists('latestlogs_progs.txt'):
+            save_logs(collect_host(host), collect_progress(host))
+        else: 
+            save_logs(report, progress)
+    else:
+        if os.path.exists('latestlogs_stats.txt'):
+            os.remove('latestlogs_stats.txt')
+        if os.path.exists('latestlogs_progs.txt'):
+            os.remove('latestlogs_progs.txt')
+
+    return [report_status.status_code, progress_status.status_code]  
 
 if __name__ == '__main__':
     for u in psutil.users():
@@ -116,8 +122,8 @@ if __name__ == '__main__':
     token = token_get(url, host)
     while True:
         status = scrpt(url, token, host)
-        if status.status_code != 200:
-            print(f"POST failed. Code: {status.status_code}\n"
+        if 200 not in status:
+            print(f"POST failed. Codes: {status}\n"
                     f"Writing logs to file.\n"
                     f"Retrying connection in 10 seconds.")
             token = token_get(url, host)
