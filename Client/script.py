@@ -39,17 +39,14 @@ def collect_host(host):
     return Report(host, cpu, ram, disk, uptime)
 
 def collect_progress(host):
-    found = 0
+    apptime = "N/A"
+    process = "N/A"
     for proc in psutil.process_iter(['pid', 'name']):
-        if proc.info['name'] in apps:
-            found = 1
-            print(proc.info)
-            p = psutil.Process(proc.pid)
+        if proc.name() in apps:
             timern = datetime.datetime.now()
-            apptime = (timern - datetime.datetime.fromtimestamp(p.create_time())).total_seconds()
-            print(apptime)
-            process = p.name()
-            print(process)
+            apptime = (timern - datetime.datetime.fromtimestamp(proc.create_time())).total_seconds()
+            process = proc.name()
+            break
 
     lines = 0
     for f in os.listdir('.'):
@@ -57,10 +54,7 @@ def collect_progress(host):
             with open(f, 'r', encoding="utf-8") as f:
                 cont = f.read()
                 line_count = cont.count('\n')
-                lines =+ line_count
-    if found == 0:
-        apptime = 'N/A'
-        process = 'N/A'
+                lines += line_count
 
     return Progress(host, process, apptime, lines)
 
