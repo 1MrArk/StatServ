@@ -10,9 +10,9 @@ apps = ['pycharm64.exe', 'pycharm', 'devenv.exe', 'Code.exe', 'idea64.exe',
 
 class Report:
     """Class of Report object, that contains system utils"""
-    def __init__(self, hst, cpu, ram, disk, uptime):
+    def __init__(self, host, cpu, ram, disk, uptime):
         """Initialize Report object"""
-        self.host = hst
+        self.host = host
         self.cpu = cpu
         self.ram = ram
         self.disk = disk
@@ -20,11 +20,11 @@ class Report:
 
 class Progress:
     """Class of Progress object, that contains students progress"""
-    def __init__(self, hst, process, tm, lines):
+    def __init__(self, host, process, time, lines):
         """Initialize Progress object"""
-        self.host = hst
+        self.host = host
         self.process = process
-        self.time = tm
+        self.time = time
         self.lines = lines
 
 url = 'http://127.0.0.1:5000/'
@@ -63,40 +63,46 @@ def token_get(url, host):
     print("Awaiting for authorization...")
     return requests.post(f'{url}auth?host={host}&role=script')
 
+def save_logs(report, progress):
+    """Saves logs to file"""
+    with open('latestlogs_stats.txt', 'w', encoding="utf-8") as f:
+        f.write(json.dumps(report.__dict__))
+    with open('latestlogs_progs.txt', 'w', encoding="utf-8") as f:
+        f.write(json.dumps(progress.__dict__))
+
 def scrpt(url, token, host):
     """Sends collected information to server"""
     report = collect_host(host)
     progress = collect_progress(host)
     if token.status_code != 200:
-        print(f"Auth failed. Code: {token.status_code}\n"
-                f"Writing logs to file.\n"
-                f"Retrying connection in 10 seconds.")
-        with open('latestlogs_stats.txt', 'w', encoding="utf-8") as f:
-            f.write(json.dumps(report.__dict__))
-        with open('latestlogs_progs.txt', 'w', encoding="utf-8") as f:
-            f.write(json.dumps(progress.__dict__))
-        time.sleep(10)
-        token_get(url, host)
+        save_logs(report, progress)
+        return token
     elif token.status_code == 200:
         print(f"Auth successful. Code: {token.status_code}")
+
         if os.path.exists('latestlogs_stats.txt'):
             with open('latestlogs_stats.txt', 'r', encoding="utf-8") as f:
                 data = json.load(f)
                 report = Report(**data)
-            os.remove('latestlogs_stats.txt')
             with open('latestlogs_progs.txt', 'r', encoding="utf-8") as f:
                 data = json.load(f)
                 progress = Progress(**data)
-            os.remove('latestlogs_progs.txt')
+
         requests.post(f'{url}client?token={token.text}&data=stats',
                         json=report.__dict__)
+
         status = requests.post(f'{url}client?token={token.text}&data=prog',
                                 json=progress.__dict__)
+    
         if status.status_code != 200:
-            print(f"Connection failed. Code: {status.status_code} \n"
-                f"Reason: {status.reason}"
-                f"Saving info to file...")
-        time.sleep(10)
+            save_logs(report, progress)
+        elif status.status_code == 200:
+            if os.path.exists('latestlogs_stats.txt'):
+                os.remove('latestlogs_stats.txt')
+            if os.path.exists('latestlogs_progs.txt'):
+                os.remove('latestlogs_progs.txt')
+
+        return status    
 
 if __name__ == '__main__':
     for u in psutil.users():
@@ -109,4 +115,10 @@ if __name__ == '__main__':
     url = input()
     token = token_get(url, host)
     while True:
-        scrpt(url, token, host)
+        status = scrpt(url, token, host)
+        if status.status_code != 200:
+            print(f"POST failed. Code: {status.status_code}\n"
+                    f"Writing logs to file.\n"
+                    f"Retrying connection in 10 seconds.")
+            token = token_get(url, host)
+        time.sleep(10)
